@@ -1,0 +1,400 @@
+import React, { useState, useEffect } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Mentor, Mentee } from '@/types/UserTypes';
+import { useAuth } from '@/context/AuthContext';
+import { apiRequest } from '@/lib/queryClient';
+import { 
+  Card, 
+  CardContent, 
+  CardDescription, 
+  CardHeader, 
+  CardTitle,
+  CardFooter
+} from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { BadgeInfo, UserCircle, Calendar, Users, ExternalLink, MessageSquare, MessagesSquare, CalendarClock, CalendarDays, BookOpen, Activity, Clock } from 'lucide-react';
+import { MatchStatusActions } from '@/components/matches/MatchStatusActions';
+import ChatBox from '@/components/chat/ChatBox';
+import AvailabilityManager from '@/components/scheduling/AvailabilityManager';
+import MeetingsList from '@/components/scheduling/MeetingsList';
+import { Link } from 'wouter';
+import { Badge } from '@/components/ui/badge';
+import { format } from 'date-fns';
+import { getScheduledMeetingByMatchId } from '@/lib/scheduler';
+import { ScheduledMeeting } from '@shared/schema';
+
+interface Match {
+  id: number;
+  mentorId: number;
+  menteeId: number;
+  status: string;
+  matchScore?: number;
+  notes?: string;
+  createdAt?: string;
+  mentee?: Mentee;
+}
+
+interface MatchWithDetails extends Match {
+  mentee: Mentee;
+}
+
+export default function MentorDashboard() {
+  const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState('matches');
+  const queryClient = useQueryClient();
+
+  // Get mentor profile
+  const { data: mentorProfile, isLoading: isLoadingProfile } = useQuery({
+    queryKey: ['mentor-profile'],
+    queryFn: async () => {
+      const mentors = await apiRequest<Mentor[]>('/api/mentors');
+      return mentors.find(m => m.email === user?.email) || null;
+    },
+    enabled: !!user,
+  });
+
+  // Get mentor matches
+  const { data: matches, isLoading: isLoadingMatches } = useQuery({
+    queryKey: ['mentor-matches'],
+    queryFn: async () => {
+      if (!mentorProfile) return [];
+      const allMatches = await apiRequest<Match[]>('/api/matches');
+      const mentorMatches = allMatches.filter(m => m.mentorId === mentorProfile.id);
+      
+      // Get mentee details for each match
+      const matchesWithDetails = await Promise.all(
+        mentorMatches.map(async (match) => {
+          const mentee = await apiRequest<Mentee>(`/api/mentees/${match.menteeId}`);
+          return { ...match, mentee };
+        })
+      );
+      
+      return matchesWithDetails;
+    },
+    enabled: !!mentorProfile,
+  });
+  
+  // Get unread message count
+  const { data: unreadCount = 0 } = useQuery({
+    queryKey: ['/api/messages/unread'],
+    queryFn: async () => {
+      const res = await fetch('/api/messages/unread');
+      if (!res.ok) throw new Error('Failed to fetch unread count');
+      const data = await res.json();
+      return data.count;
+    },
+    refetchInterval: 10000, // Poll for unread messages every 10 seconds
+    enabled: !!user,
+  });
+  
+  // Mark messages as read mutation
+  const markAsReadMutation = useMutation({
+    mutationFn: async (matchId: number) => {
+      return apiRequest(`/api/matches/${matchId}/messages/read`, {
+        method: 'POST'
+      });
+    },
+    onSuccess: () => {
+      // Invalidate unread count query
+      queryClient.invalidateQueries({ queryKey: ['/api/messages/unread'] });
+    }
+  });
+  
+  // When switching to the chat tab, mark messages as read for active matches
+  useEffect(() => {
+    if (activeTab === 'chat' && matches) {
+      matches.forEach(match => {
+        if (match.status === 'Active') {
+          markAsReadMutation.mutate(match.id);
+        }
+      });
+    }
+  }, [activeTab, matches]);
+
+  // Fetch meeting information for each active match
+  const [meetingsByMatch, setMeetingsByMatch] = useState<Record<number, ScheduledMeeting | null>>({});
+  
+  useEffect(() => {
+    const fetchMeetingsForMatches = async () => {
+      if (!matches) return;
+      
+      const meetingsData: Record<number, ScheduledMeeting | null> = {};
+      
+      for (const match of matches) {
+        try {
+          const meeting = await getScheduledMeetingByMatchId(match.id);
+          meetingsData[match.id] = meeting;
+        } catch (error) {
+          console.error(`Error fetching meeting for match ${match.id}:`, error);
+          meetingsData[match.id] = null;
+        }
+      }
+      
+      setMeetingsByMatch(meetingsData);
+    };
+    
+    fetchMeetingsForMatches();
+  }, [matches]);
+
+  if (isLoadingProfile || isLoadingMatches) {
+    return (
+      <div className="flex items-center justify-center h-80">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
+
+  const activeMatches = matches?.filter(m => m.status === 'Active') || [];
+  const pendingMatches = matches?.filter(m => m.status === 'Pending') || [];
+  const completedMatches = matches?.filter(m => m.status === 'Completed') || [];
+
+  return (
+    <div className="container mx-auto py-6 space-y-6">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Mentor Dashboard</h1>
+          <p className="text-muted-foreground">
+            Welcome back, {mentorProfile?.firstName || user?.email}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Active Mentees</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{activeMatches.length}</div>
+            <p className="text-xs text-muted-foreground">
+              Currently mentoring {activeMatches.length} mentee{activeMatches.length !== 1 ? 's' : ''}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Pending Matches</CardTitle>
+            <BadgeInfo className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{pendingMatches.length}</div>
+            <p className="text-xs text-muted-foreground">
+              {pendingMatches.length} pending match{pendingMatches.length !== 1 ? 'es' : ''}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Completed Mentorships</CardTitle>
+            <Calendar className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{completedMatches.length}</div>
+            <p className="text-xs text-muted-foreground">
+              {completedMatches.length} completed mentorship{completedMatches.length !== 1 ? 's' : ''}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+        <div className="lg:col-span-3">
+          <Tabs defaultValue="matches" value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="matches" className="flex items-center gap-2 data-[state=active]:high-contrast-text text-neutral-700 font-medium">
+                <Users className="h-4 w-4" />
+                <span>My Mentees</span>
+              </TabsTrigger>
+              <TabsTrigger value="scheduling" className="flex items-center gap-2 data-[state=active]:high-contrast-text text-neutral-700 font-medium">
+                <CalendarClock className="h-4 w-4" />
+                <span>Scheduling</span>
+              </TabsTrigger>
+              <TabsTrigger value="chat" className="flex items-center gap-2 relative data-[state=active]:high-contrast-text text-neutral-700 font-medium">
+                <MessagesSquare className="h-4 w-4" />
+                <span>Chat</span>
+                {unreadCount > 0 && (
+                  <Badge 
+                    variant="destructive" 
+                    className="ml-1 h-5 min-w-5 px-1 absolute -top-1 -right-1 flex items-center justify-center animate-pulse-subtle"
+                  >
+                    {unreadCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="profile" className="flex items-center gap-2 data-[state=active]:high-contrast-text text-neutral-700 font-medium">
+                <UserCircle className="h-4 w-4" />
+                <span>My Profile</span>
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="matches" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>My Mentees</CardTitle>
+                  <CardDescription>
+                    View your current mentee relationships
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  {matches && matches.length > 0 ? (
+                    <div className="space-y-4">
+                      {matches.map((match: MatchWithDetails) => (
+                        <Card key={match.id} className="overflow-hidden border">
+                          <div className="flex flex-col md:flex-row">
+                            <div className="p-6 flex-1">
+                              <div className="flex items-center gap-4">
+                                <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
+                                  {match.mentee.photoUrl ? (
+                                    <img 
+                                      src={match.mentee.photoUrl} 
+                                      alt={`${match.mentee.firstName} ${match.mentee.lastName}`}
+                                      className="h-12 w-12 rounded-full object-cover"
+                                    />
+                                  ) : (
+                                    <UserCircle className="h-8 w-8 text-primary" />
+                                  )}
+                                </div>
+                                <div>
+                                  <h3 className="font-medium">
+                                    {match.mentee.firstName} {match.mentee.lastName}
+                                  </h3>
+                                  <p className="text-sm text-muted-foreground">
+                                    {match.mentee.role}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="mt-4">
+                                <h4 className="text-sm font-medium">Goals</h4>
+                                <p className="text-sm mt-1">{match.mentee.goals}</p>
+                              </div>
+                              <div className="mt-4">
+                                <h4 className="text-sm font-medium">Interests</h4>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {match.mentee.interests.map(interest => (
+                                    <span 
+                                      key={interest} 
+                                      className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 text-foreground"
+                                    >
+                                      {interest}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="bg-muted p-6 md:w-64 flex flex-col justify-between">
+                              <div>
+                                <div className="text-sm">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <div className={`h-2 w-2 rounded-full ${
+                                      match.status === 'Active' 
+                                        ? 'bg-green-500' 
+                                        : match.status === 'Pending' 
+                                        ? 'bg-yellow-500' 
+                                        : match.status === 'Completed' 
+                                        ? 'bg-blue-500'
+                                        : 'bg-red-500'
+                                    }`}></div>
+                                    <span className="font-medium">Status: {match.status}</span>
+                                  </div>
+                                  <div className="flex items-center gap-2 mb-4">
+                                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                                    <span>Matched: {match.createdAt ? format(new Date(match.createdAt.toString()), 'MM/dd/yyyy') : 'Not available'}</span>
+                                  </div>
+
+                                  {/* Activity Overview Section */}
+                                  <div className="mt-4 mb-3 pt-4 border-t">
+                                    <h4 className="text-sm font-medium flex items-center gap-1 mb-3">
+                                      <Activity className="h-4 w-4 text-primary" />
+                                      <span>Activity Summary</span>
+                                    </h4>
+                                    
+                                    <div className="space-y-4">
+                                      {/* Upcoming Meeting Section */}
+                                      <div>
+                                        <div className="flex items-center justify-between mb-2">
+                                          <div className="flex items-center">
+                                            <CalendarClock className="h-4 w-4 text-primary mr-2" />
+                                            <span className="text-sm font-medium">Next Meeting</span>
+                                          </div>
+                                          
+                                          {meetingsByMatch[match.id]?.status && (
+                                            <span className={`text-xs font-medium px-2 py-0.5 rounded-full
+                                              ${meetingsByMatch[match.id]?.status === 'Confirmed' ? 'bg-green-100 text-green-700' : 
+                                                meetingsByMatch[match.id]?.status === 'Pending' ? 'bg-amber-100 text-amber-700' : 
+                                                meetingsByMatch[match.id]?.status === 'Completed' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}
+                                            `}>
+                                              {meetingsByMatch[match.id]?.status}
+                                            </span>
+                                          )}
+                                        </div>
+                                        
+                                        {meetingsByMatch[match.id] ? (
+                                          <div className="mb-2">
+                                            <div className="flex items-center mb-1">
+                                              <Calendar className="h-3.5 w-3.5 text-muted-foreground mr-1.5" />
+                                              <span className="text-sm">
+                                                {meetingsByMatch[match.id]?.meetingDate 
+                                                  ? format(new Date(meetingsByMatch[match.id]?.meetingDate as string), 'MMM dd, yyyy') 
+                                                  : 'Date not set'}
+                                              </span>
+                                            </div>
+                                            
+                                            <div className="flex items-center">
+                                              <Clock className="h-3.5 w-3.5 text-muted-foreground mr-1.5" />
+                                              <span className="text-sm">
+                                                {meetingsByMatch[match.id]?.startTime 
+                                                  ? meetingsByMatch[match.id]?.startTime.substring(0, 5) 
+                                                  : 'Time not set'}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <div className="text-sm text-muted-foreground mb-2">
+                                            No scheduled meetings yet
+                                          </div>
+                                        )}
+                                        
+                                        <Button 
+                                          variant="outline" 
+                                          size="sm" 
+                                          className="w-full text-xs h-8"
+                                          onClick={() => setActiveTab('scheduling')}
+                                        >
+                                          {meetingsByMatch[match.id] ? 'View Meeting Details' : 'Schedule a Meeting'}
+                                        </Button>
+                                      </div>
+                                      
+                                      {/* Messages Section */}
+                                      <div className="pt-2">
+                                        <div className="flex items-center justify-between mb-2">
+                                          <div className="flex items-center">
+                                            <MessageSquare className="h-4 w-4 text-primary mr-2" />
+                                            <span className="text-sm font-medium">Messages</span>
+                                          </div>
+                                          
+                                          {unreadCount > 0 && (
+                                            <Badge className="bg-red-500 hover:bg-red-600 text-xs px-2 py-0">
+                                              {unreadCount} new
+                                            </Badge>
+                                          )}
+                                        </div>
+                                        
+                                        <div className="text-sm text-muted-foreground mb-2">
+                                          {unreadCount > 0 
+                                            ? `You have ${unreadCount} unread message${unreadCount === 1 ? '' : 's'} from this mentee` 
+                                            : 'No unread messages from this mentee'}
+                                        </div>
+                                        
+                                        <Button 
+                                          variant={unreadCount > 0 ? "default" : "outline"}
+                                          size="sm"
+                                          className="w-full text-xs h-8"
+                                          onClick={() => setActiveTab('chat')}
+                                        >
+                                          {unreadCount > 0 ? 'View Messages' : 'Open Chat'}
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  </div>

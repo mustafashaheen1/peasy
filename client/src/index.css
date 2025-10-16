@@ -1,0 +1,130 @@
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --gradient-1: linear-gradient(135deg, #1976d2 0%, #1565c0 50%, #0d47a1 100%);
+    --gradient-2: linear-gradient(135deg, #42a5f5 0%, #1976d2 50%, #1565c0 100%);
+    --shadow-1: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    --shadow-2: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+    font-family: 'Nunito', sans-serif;
+    background-image: linear-gradient(to bottom, #f8f9fa, #f1f3f5);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Quicksand', sans-serif;
+    font-weight: 600;
+  }
+
+  h1 {
+    @apply text-3xl md:text-4xl font-bold;
+    background: var(--gradient-1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  h2 {
+    @apply text-2xl md:text-3xl font-semibold mb-4;
+    color: hsl(208, 100%, 25%); /* Darker, more accessible blue */
+  }
+
+  h3 {
+    @apply text-xl md:text-2xl font-semibold mb-3;
+    color: hsl(208, 90%, 30%); /* Darker, more accessible blue */
+  }
+}
+
+@layer components {
+  /* Glass-like containers inspired by early 2000s Mac aqua UI */
+  .glass-container {
+    @apply rounded-xl border border-slate-200 bg-white bg-opacity-70 p-6 backdrop-blur-sm;
+    box-shadow: var(--shadow-1);
+  }
+  
+  .glass-container-lg {
+    @apply rounded-xl border border-slate-200 bg-white bg-opacity-80 p-8 backdrop-blur-sm;
+    box-shadow: var(--shadow-2);
+  }
+
+  /* Button style overrides */
+  .btn-primary {
+    @apply rounded-full text-white font-medium;
+    background-image: var(--gradient-1);
+    box-shadow: var(--shadow-1);
+    transition: all 0.2s ease;
+  }
+  
+  .btn-primary:hover {
+    background-image: var(--gradient-2);
+    box-shadow: var(--shadow-2);
+    transform: translateY(-1px);
+  }
+
+  /* Card hover effects */
+  .hover-card {
+    transition: all 0.3s ease;
+  }
+  
+  .hover-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--shadow-2);
+  }
+
+  /* Table styling */
+  .aqua-table th {
+    @apply bg-sky-200 text-sky-950 font-semibold rounded-t-lg;
+  }
+  
+  .aqua-table tr:nth-child(even) {
+    @apply bg-blue-50;
+  }
+  
+  .aqua-table tr:hover {
+    @apply bg-blue-100 transition-colors;
+  }
+  
+  .aqua-table td {
+    @apply text-slate-800; /* Ensuring table content has good contrast */
+  }
+  
+  /* Accessibility improvements */
+  .high-contrast-text {
+    @apply text-slate-900 font-medium;
+  }
+  
+  /* For links on colored backgrounds */
+  .accessible-link {
+    @apply text-blue-800 underline font-medium;
+  }
+  
+  /* For buttons with text on colored backgrounds */
+  .accessible-button {
+    @apply bg-blue-800 text-white font-medium border-2 border-blue-900;
+  }
+  
+  /* For status indicators */
+  .status-active {
+    @apply bg-green-700 text-white;
+  }
+  
+  .status-pending {
+    @apply bg-amber-700 text-white;
+  }
+  
+  .status-cancelled {
+    @apply bg-red-700 text-white;
+  }
+}
